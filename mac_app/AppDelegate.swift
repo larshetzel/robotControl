@@ -190,6 +190,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
     private var isSplitMode = false
     private var healthTimer: Timer?
     private var cameraAuth = "unknown"
+    private var bonjourService: NetService?
 
     private let activeStationKey = "robotControl.activeStation"
     private let splitModeKey = "robotControl.splitMode"
@@ -212,8 +213,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
         createWindow()
         updateStationUI()
         requestCameraAndStartBackends()
+        publishBonjourService()
         startHealthTimer()
         NSApp.activate(ignoringOtherApps: true)
+    }
+
+    private func publishBonjourService() {
+        let name = Host.current().localizedName ?? "robotControl Mac"
+        let service = NetService(domain: "local.", type: "_robotcontrol._tcp.", name: name, port: Int32(BackendID.fairino.port))
+        let txt = NetService.data(fromTXTRecord: [
+            "fairino": "\(BackendID.fairino.port)".data(using: .utf8)!,
+            "lerobot": "\(BackendID.lerobot.port)".data(using: .utf8)!,
+        ])
+        service.setTXTRecord(txt)
+        service.publish()
+        bonjourService = service
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
@@ -222,6 +236,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
 
     func applicationWillTerminate(_ notification: Notification) {
         healthTimer?.invalidate()
+        bonjourService?.stop()
         stopBackend(fairinoProcess, port: BackendID.fairino.port, external: fairinoExternal)
         stopBackend(lerobotProcess, port: BackendID.lerobot.port, external: lerobotExternal)
     }
@@ -630,7 +645,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
         let pipe = Pipe()
         let process = Process()
         process.executableURL = python
-        process.arguments = [dir.appendingPathComponent("gui.py").path, "--port", "\(id.port)"]
+        process.arguments = [dir.appendingPathComponent("gui.py").path, "--host", "0.0.0.0", "--port", "\(id.port)"]
         process.currentDirectoryURL = dir
         process.environment = ProcessInfo.processInfo.environment.merging([
             "PYTHONUNBUFFERED": "1",
