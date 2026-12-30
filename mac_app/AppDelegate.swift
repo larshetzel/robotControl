@@ -1,5 +1,6 @@
 import AVFoundation
 import Cocoa
+import Network
 import WebKit
 
 private enum Station: String, CaseIterable {
@@ -191,6 +192,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
     private var healthTimer: Timer?
     private var cameraAuth = "unknown"
     private var bonjourService: NetService?
+    private var pathMonitor: NWPathMonitor?
+    private var lastNetworkKey = ""
 
     private let activeStationKey = "robotControl.activeStation"
     private let splitModeKey = "robotControl.splitMode"
@@ -214,11 +217,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
         updateStationUI()
         requestCameraAndStartBackends()
         publishBonjourService()
+        startNetworkMonitor()
         startHealthTimer()
         NSApp.activate(ignoringOtherApps: true)
     }
 
+    private func startNetworkMonitor() {
+        let monitor = NWPathMonitor()
+        monitor.pathUpdateHandler = { [weak self] path in
+            let key = "\(path.status)-\(path.availableInterfaces.map(\.name).joined(separator: ","))"
+            DispatchQueue.main.async {
+                guard let self, key != self.lastNetworkKey else { return }
+                self.lastNetworkKey = key
+                if path.status == .satisfied {
+                    self.publishBonjourService()
+                }
+            }
+        }
+        monitor.start(queue: DispatchQueue(label: "com.larshetzellabs.robotcontrol.net"))
+        pathMonitor = monitor
+    }
+
     private func publishBonjourService() {
+        bonjourService?.stop()
         let name = Host.current().localizedName ?? "robotControl Mac"
         let service = NetService(domain: "local.", type: "_robotcontrol._tcp.", name: name, port: Int32(BackendID.fairino.port))
         let txt = NetService.data(fromTXTRecord: [
@@ -236,6 +257,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
 
     func applicationWillTerminate(_ notification: Notification) {
         healthTimer?.invalidate()
+        pathMonitor?.cancel()
         bonjourService?.stop()
         stopBackend(fairinoProcess, port: BackendID.fairino.port, external: fairinoExternal)
         stopBackend(lerobotProcess, port: BackendID.lerobot.port, external: lerobotExternal)
