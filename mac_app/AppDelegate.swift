@@ -722,7 +722,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
     }
 
     private func loadBackendURL(_ id: BackendID, urlString: String) {
-        guard let url = URL(string: urlString) else { return }
+        let normalized = urlString.replacingOccurrences(of: "://0.0.0.0", with: "://127.0.0.1")
+        guard let url = URL(string: normalized) else { return }
         if id == .fairino {
             fairinoLoaded = true
             fairinoWebView.load(URLRequest(url: url))
